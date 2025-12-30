@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>自定義編碼產生器 (Code Generator)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        body { font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+        .fade-in { animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .dependency-arrow { display: none; }
+        .has-parent .dependency-arrow { display: inline-block; }
+        .table-container { overflow-x: auto; }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+    <!-- 頂部導航 -->
+    <nav class="bg-white shadow-sm border-b border-slate-200">
+        <div class="max-w-5xl mx-auto px-4 py-4 flex justify-between items-center">
+            <h1 class="text-xl font-bold text-indigo-600 flex items-center gap-2">
+                <i class="fa-solid fa-barcode"></i> 編碼邏輯器 <span class="text-xs bg-red-100 text-red-600 px-2 py-0.5 rounded-full">Strict</span>
+            </h1>
+            <div class="text-sm text-slate-500">
+                <button onclick="toggleMode('generator')" id="btn-gen" class="px-3 py-1 rounded-md bg-indigo-100 text-indigo-700 font-medium transition">生成模式</button>
+                <button onclick="toggleMode('config')" id="btn-conf" class="px-3 py-1 rounded-md hover:bg-slate-100 transition">設定邏輯</button>
+            </div>
+        </div>
+    </nav>
+
+    <!-- 主要內容區 -->
+    <main class="flex-grow p-4">
+        <div class="max-w-5xl mx-auto space-y-6">
+
+            <!-- 1. 生成器模式 (Generator Mode) -->
+            <div id="generator-panel" class="fade-in space-y-6">
+                <!-- 結果顯示區 -->
+                <div class="bg-white p-6 rounded-xl shadow-md border border-indigo-100 text-center sticky top-2 z-10">
+                    <h2 class="text-slate-400 text-sm uppercase tracking-wide mb-2">最終編碼結果</h2>
+                    <div class="flex items-center justify-center gap-2 flex-wrap">
+                        <div id="result-display" class="text-3xl md:text-5xl font-mono font-bold text-indigo-600 break-all select-all">
+                            尚未選擇
+                        </div>
+                    </div>
+                    <button onclick="copyToClipboard()" class="mt-4 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-full shadow-lg transition flex items-center justify-center gap-2 mx-auto active:scale-95">
+                        <i class="fa-regular fa-copy"></i> 複製並記錄
+                    </button>
+                    <div id="copy-toast" class="hidden text-green-600 text-sm mt-2 font-bold animate-bounce">
+                        <i class="fa-solid fa-check"></i> 已複製並加入紀錄！
+                    </div>
+                </div>
+
+                <!-- 選項區 -->
+                <div id="selectors-container" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div class="col-span-full text-center text-slate-400 py-10">
+                        <i class="fa-solid fa-spinner fa-spin text-2xl"></i><br>
+                        正在讀取設定...
+                    </div>
+                </div>
+
+                <!-- 歷史紀錄區 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 mt-8">
+                    <div class="flex flex-col md:flex-row justify-between items-center border-b pb-3 mb-4 gap-4">
+                        <h3 class="text-lg font-bold flex items-center gap-2 text-slate-700">
+                            <i class="fa-solid fa-clock-rotate-left"></i> 生成紀錄 (History)
+                        </h3>
+                        <div class="flex gap-2 text-sm">
+                            <button onclick="exportHistory('txt')" class="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-300 flex items-center gap-1">
+                                <i class="fa-solid fa-file-lines"></i> 匯出 TXT
+                            </button>
+                            <button onclick="exportHistory('csv')" class="px-3 py-1.5 bg-green-50 hover:bg-green-100 text-green-700 rounded border border-green-200 flex items-center gap-1">
+                                <i class="fa-solid fa-file-excel"></i> 匯出 Excel
+                            </button>
+                            <button onclick="clearHistory()" class="px-3 py-1.5 text-red-500 hover:bg-red-50 rounded transition">
+                                <i class="fa-solid fa-trash"></i> 清除
+                            </button>
+                        </div>
+                    </div>
+                    <div class="table-container">
+                        <table class="w-full text-left text-sm text-slate-600">
+                            <thead class="bg-slate-50 text-slate-500 uppercase font-bold">
+                                <tr>
+                                    <th class="p-3 w-12">#</th>
+                                    <th class="p-3">編碼結果 (Code)</th>
+                                    <th class="p-3">詳細內容 (Detail)</th>
+                                    <th class="p-3 text-right">時間</th>
+                                </tr>
+                            </thead>
+                            <tbody id="history-list" class="divide-y divide-slate-100">
+                                <tr><td colspan="4" class="p-4 text-center text-slate-400">尚無紀錄</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. 設定模式 (Config Mode) -->
+            <div id="config-panel" class="hidden fade-in space-y-6">
+                
+                <!-- 匯出與備份 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-indigo-100">
+                    <h2 class="text-lg font-bold border-b pb-2 mb-4 flex items-center gap-2 text-indigo-800">
+                        <i class="fa-solid fa-file-export"></i> 資料匯出與備份
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div class="bg-indigo-50 p-4 rounded-lg">
+                            <h3 class="font-bold text-indigo-700 mb-2">匯出所有組合 (SKU List)</h3>
+                            <button onclick="exportAllCombinations()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded shadow transition flex justify-center items-center gap-2">
+                                <i class="fa-solid fa-table-list"></i> 下載 Excel (CSV)
+                            </button>
+                        </div>
+                        <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                            <h3 class="font-bold text-slate-700 mb-2">設定檔備份</h3>
+                            <div class="flex gap-2">
+                                <button onclick="downloadConfig()" class="flex-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-2 rounded shadow-sm transition text-sm"><i class="fa-solid fa-download"></i> 下載</button>
+                                <label class="flex-1 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 px-3 py-2 rounded shadow-sm transition text-sm cursor-pointer text-center"><i class="fa-solid fa-upload"></i> 還原<input type="file" id="config-upload" class="hidden" accept=".json" onchange="uploadConfig(this)"></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 分類編輯區 -->
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200">
+                    <div class="flex justify-between items-center border-b pb-2 mb-4">
+                        <div class="flex flex-col">
+                            <h2 class="text-lg font-bold flex items-center gap-2">
+                                <i class="fa-solid fa-layer-group"></i> 分類邏輯管理
+                            </h2>
+                            <p class="text-xs text-red-500 font-bold mt-1"><i class="fa-solid fa-triangle-exclamation"></i> 嚴格模式：禁止使用 O, 0, I, L，且僅限大寫英文與數字</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button onclick="saveConfig()" class="text-sm bg-green-600 text-white px-3 py-1 rounded-lg hover:bg-green-700 shadow font-medium">
+                                <i class="fa-solid fa-check"></i> 儲存
+                            </button>
+                            <button onclick="addCategory()" class="text-sm bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg hover:bg-indigo-100 font-medium">
+                                <i class="fa-solid fa-plus"></i> 新增分類
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <div id="category-editor-container" class="space-y-6">
+                        <!-- Javascript 生成分類卡片 -->
+                    </div>
+
+                    <div class="mt-6 flex justify-end">
+                         <button onclick="resetConfig()" class="text-xs text-red-400 hover:text-red-600 underline">
+                            重置回預設範例
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <footer class="bg-slate-50 text-slate-400 py-4 text-center text-xs">
+        <p>簡易編碼邏輯器 Strict | 嚴格模式：禁用易混淆字元</p>
+    </footer>
+
+    <script>
+        // --- 預設資料 ---
+        const defaultData = {
+            categories: [
+                {
+                    id: 'cat_main',
+                    name: '主分類',
+                    parentId: '',
+                    connector: '-', 
+                    optionsText: '電子產品,ELEC\n家具,FURN'
+                },
+                {
+                    id: 'cat_sub',
+                    name: '子分類',
+                    parentId: 'cat_main',
+                    connector: '/', 
+                    optionsText: 'ELEC: 手機, PHONE\nELEC: 電腦, PC\nFURN: 桌子, TABLE\nFURN: 椅子, CHAIR'
+                },
+                {
+                    id: 'cat_color',
+                    name: '顏色',
+                    parentId: '',
+                    connector: '',
+                    optionsText: '黑色,BK\n白色,WH'
+                }
+            ]
+        };
+
+        // --- 全域變數 ---
+        let appData = { ...defaultData };
+        let selections = {};
+        let selectionNames = {};
+        let historyList = [];
+
+        // --- 初始化 ---
+        window.onload = function() {
+            loadConfig();
+            loadHistory();
+            renderConfig(); 
+            renderGenerator();
+            updateResult();
+        };
+
+        // --- 核心邏輯 ---
+
+        function loadConfig() {
+            const saved = localStorage.getItem('sku_generator_strict_data');
+            if (saved) {
+                try {
+                    appData = JSON.parse(saved);
+                    // 資料結構檢查與遷移
+                    appData.categories.forEach((cat, index) => {
+                        if (typeof cat.connector === 'undefined') {
+                            cat.connector = (index === appData.categories.length - 1) ? '' : '-';
+                        }
+                    });
+                } catch (e) {
+                    appData = { ...defaultData };
+                }
+            } else {
+                // 嘗試從舊版資料遷移
+                const oldSaved = localStorage.getItem('sku_generator_pro_data');
+                if (oldSaved) {
+                    try {
+                        const oldData = JSON.parse(oldSaved);
+                        appData = oldData;
+                        localStorage.setItem('sku_generator_strict_data', JSON.stringify(appData));
+                    } catch(e) {}
+                }
+            }
+        }
+
+        function loadHistory() {
+            const saved = localStorage.getItem('sku_generator_history');
+            if (saved) {
+                try { historyList = JSON.parse(saved); renderHistoryTable(); } catch (e) {}
+            }
+        }
+
+        // --- 驗證邏輯 ---
+        function validateCodeString(code) {
+            // 1. 檢查是否只包含大寫英文和數字
+            const validPattern = /^[A-Z0-9]+$/;
+            if (!validPattern.test(code)) {
+                return { valid: false, msg: `包含非大寫英文或數字 (如小寫、符號、空格)` };
+            }
+            
+            // 2. 檢查易混淆字元 (O, 0, I, L)
+            const forbiddenChars = ['O', '0', 'I', 'L'];
+            const foundForbidden = forbiddenChars.filter(char => code.includes(char));
+            if (foundForbidden.length > 0) {
+                return { valid: false, msg: `包含易混淆字元: ${foundForbidden.join(', ')}` };
+            }
+
+            return { valid: true };
+        }
+
+        function saveConfig() {
+            const categoryCards = document.querySelectorAll('.category-card');
+            const newCategories = [];
+            let hasError = false;
+
+            for (let card of categoryCards) {
+                const id = card.dataset.id;
+                const name = card.querySelector('.cat-name').value;
+                const parentId = card.querySelector('.cat-parent').value;
+                const optionsText = card.querySelector('.cat-options').value;
+                const connector = card.querySelector('.cat-connector').value;
+                
+                if(!name) continue;
+
+                // --- 執行驗證 ---
+                const lines = optionsText.split('\n');
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (!line) continue;
+
+                    let codeToCheck = '';
+                    
+                    // 解析代碼部分
+                    if (parentId) {
+                        // 格式: Parent : Name, Code
+                        const parts = line.split(/[:：]/);
+                        if (parts.length >= 2) {
+                            const contentParts = parts[1].trim().split(/[,，]/);
+                            codeToCheck = (contentParts.length > 1) ? contentParts[1].trim() : contentParts[0].trim();
+                        } else {
+                            codeToCheck = line;
+                        }
+                    } else {
+                        // 格式: Name, Code
+                        let parts = line.split(/[,，]/);
+                        if (parts.length < 2) parts = line.split(/\s+/);
+
+                        if (parts.length >= 2) {
+                            codeToCheck = parts[1].trim();
+                        } else {
+                            codeToCheck = parts[0].trim();
+                        }
+                    }
+
+                    // 開始驗證代碼
+                    const validation = validateCodeString(codeToCheck);
+                    if (!validation.valid) {
+                        alert(`【驗證失敗】無法儲存\n\n分類：「${name}」\n行數：第 ${i+1} 行\n內容：「${line}」\n錯誤：${validation.msg}\n\n請修正後再試。`);
+                        hasError = true;
+                        break; 
+                    }
+                }
+
+                if (hasError) break;
+
+                newCategories.push({ id, name, parentId, optionsText, connector });
+            }
+
+            if (hasError) return;
+
+            appData.categories = newCategories;
+            localStorage.setItem('sku_generator_strict_data', JSON.stringify(appData));
+            
+            renderGenerator();
+            toggleMode('generator');
+            alert('驗證通過！設定已儲存。');
+        }
+
+        function resetConfig() {
+            if(confirm('確定要重置回範例設定嗎？目前的設定將會遺失。')) {
+                appData = { ...defaultData };
+                localStorage.removeItem('sku_generator_strict_data');
+                renderConfig();
+                alert('已重置');
+            }
+        }
+
+        // --- 渲染：設定頁面 ---
+        function renderConfig() {
+            const container = document.getElementById('category-editor-container');
+            container.innerHTML = '';
+            appData.categories.forEach(cat => {
+                container.appendChild(createCategoryCard(cat));
+            });
+        }
+
+        function createCategoryCard(cat) {
+            const div = document.createElement('div');
+            div.className = 'category-card bg-slate-50 p-4 rounded-lg border border-slate-200 relative group transition hover:shadow-md';
+            div.dataset.id = cat.id;
+            let parentOptionsHtml = '<option value="">(無 - 獨立分類)</option>';
+            appData.categories.forEach(c => {
+                if (c.id !== cat.id) {
+                    const selected = (cat.parentId === c.id) ? 'selected' : '';
+                    parentOptionsHtml += `<option value="${c.id}" ${selected}>${c.name}</option>`;
+                }
+            });
+            const placeholder = cat.parentId ? "上層代碼 : 選項名稱, 代碼" : "選項名稱, 代碼";
+            
+            div.innerHTML = `
+                <button onclick="removeCategory('${cat.id}')" class="absolute top-2 right-2 text-slate-300 hover:text-red-500 transition px-2"><i class="fa-solid fa-trash"></i></button>
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-4 mb-3 items-start">
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">分類名稱</label>
+                        <input type="text" class="cat-name w-full p-2 border border-slate-300 rounded focus:ring-1 focus:ring-indigo-500" value="${cat.name}">
+                    </div>
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1">相依於 (上層分類)</label>
+                        <select class="cat-parent w-full p-2 border border-slate-300 rounded focus:ring-1 focus:ring-indigo-500 bg-white" onchange="updatePlaceholder(this)">${parentOptionsHtml}</select>
+                    </div>
+                    <div class="md:col-span-4">
+                        <label class="block text-xs font-bold text-slate-500 uppercase mb-1 text-indigo-600">連接符號 (Suffix)</label>
+                        <div class="flex items-center gap-2">
+                             <input type="text" class="cat-connector w-full p-2 border border-indigo-200 rounded focus:ring-1 focus:ring-indigo-500 text-center font-mono bg-indigo-50" value="${cat.connector || ''}" placeholder="(空)">
+                             <span class="text-xs text-slate-400 whitespace-nowrap">接在代碼後</span>
+                        </div>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">選項設定 <span class="text-red-400 font-normal ml-2">(限英數大寫且禁用 O,0,I,L)</span></label>
+                    <textarea class="cat-options w-full h-32 p-2 border border-slate-300 rounded font-mono text-sm focus:ring-1 focus:ring-indigo-500 leading-relaxed" placeholder="${placeholder}">${cat.optionsText}</textarea>
+                </div>
+            `;
+            return div;
+        }
+
+        window.updatePlaceholder = function(selectElem) {
+            const card = selectElem.closest('.category-card');
+            const textarea = card.querySelector('.cat-options');
+            if (selectElem.value) { textarea.placeholder = "上層代碼 : 選項名稱, 代碼"; } 
+            else { textarea.placeholder = "名稱, 代碼"; }
+        }
+
+        function addCategory() {
+            saveConfigTemp();
+            if (appData.categories.length > 0) {
+                const lastCat = appData.categories[appData.categories.length - 1];
+                // 智慧填入: 如果上一個分類沒有 connector，自動幫它補上 - (使用者不需手動輸入，直接有效果)
+                if (!lastCat.connector) {
+                    lastCat.connector = '-';
+                }
+            }
+            const newId = 'cat_' + Date.now();
+            const newCat = { id: newId, name: '新分類', parentId: '', optionsText: '', connector: '' };
+            appData.categories.push(newCat);
+            renderConfig();
+        }
+        
+        function saveConfigTemp() {
+             const categoryCards = document.querySelectorAll('.category-card');
+             const newCategories = [];
+             categoryCards.forEach(card => {
+                newCategories.push({
+                    id: card.dataset.id,
+                    name: card.querySelector('.cat-name').value,
+                    parentId: card.querySelector('.cat-parent').value,
+                    optionsText: card.querySelector('.cat-options').value,
+                    connector: card.querySelector('.cat-connector').value
+                });
+             });
+             appData.categories = newCategories;
+        }
+
+        function removeCategory(id) {
+            if(confirm('確定要刪除此分類嗎？')) {
+                appData.categories = appData.categories.filter(c => c.id !== id);
+                renderConfig();
+            }
+        }
+
+        // --- 渲染：生成器頁面 ---
+        function renderGenerator() {
+            const container = document.getElementById('selectors-container');
+            container.innerHTML = '';
+            selections = {};
+            selectionNames = {};
+
+            if(appData.categories.length === 0) {
+                container.innerHTML = '<div class="col-span-full text-center text-slate-400">請先至「設定邏輯」新增分類</div>';
+                return;
+            }
+
+            appData.categories.forEach((cat, index) => {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'bg-white p-4 rounded-lg shadow-sm border border-slate-100 hover:border-indigo-300 transition relative';
+                
+                const label = document.createElement('label');
+                label.className = 'block text-sm font-bold text-slate-600 mb-2 flex items-center gap-2';
+                let icon = cat.parentId ? '<i class="fa-solid fa-turn-up fa-rotate-90 text-slate-300"></i>' : `<span class="bg-slate-200 text-slate-600 text-xs w-5 h-5 flex items-center justify-center rounded-full">${index + 1}</span>`;
+                let connectorHint = cat.connector ? `<span class="text-xs text-indigo-400 font-mono bg-indigo-50 px-1 rounded ml-auto">接續符號: "${cat.connector}"</span>` : `<span class="text-xs text-slate-300 font-mono ml-auto">(無接續)</span>`;
+                
+                label.innerHTML = `${icon} ${cat.name} ${connectorHint}`;
+                
+                const select = document.createElement('select');
+                select.id = `select-${cat.id}`;
+                select.className = 'w-full p-3 bg-slate-50 border border-slate-200 rounded-lg text-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 cursor-pointer disabled:bg-slate-100 disabled:text-slate-400';
+                select.dataset.catId = cat.id;
+                
+                select.onchange = (e) => {
+                    selections[cat.id] = e.target.value;
+                    const selectedOption = e.target.options[e.target.selectedIndex];
+                    selectionNames[cat.id] = selectedOption ? selectedOption.text.split('(')[0].trim() : '';
+                    updateResult();
+                    updateChildren(cat.id, e.target.value);
+                };
+
+                wrapper.appendChild(label);
+                wrapper.appendChild(select);
+                container.appendChild(wrapper);
+            });
+
+            initOptions();
+            updateResult();
+        }
+
+        function initOptions() {
+            appData.categories.forEach(cat => { if (!cat.parentId) populateSelect(cat.id, null); });
+            appData.categories.forEach(cat => { if (cat.parentId) {
+                const parentSelect = document.getElementById(`select-${cat.parentId}`);
+                populateSelect(cat.id, parentSelect ? parentSelect.value : null);
+            }});
+        }
+
+        function updateChildren(parentId, parentValue) {
+            const children = appData.categories.filter(c => c.parentId === parentId);
+            children.forEach(child => {
+                populateSelect(child.id, parentValue);
+                const childSelect = document.getElementById(`select-${child.id}`);
+                updateChildren(child.id, childSelect.value);
+            });
+            updateResult();
+        }
+
+        function populateSelect(catId, parentCodeFilter) {
+            const cat = appData.categories.find(c => c.id === catId);
+            const select = document.getElementById(`select-${catId}`);
+            if (!cat || !select) return;
+
+            select.innerHTML = '';
+            const rawOptions = parseOptions(cat.optionsText, !!cat.parentId);
+            let validOptions = [];
+
+            if (!cat.parentId) {
+                validOptions = rawOptions;
+            } else {
+                if (parentCodeFilter && parentCodeFilter !== '???') {
+                    validOptions = rawOptions.filter(o => o.parentCode === parentCodeFilter);
+                }
+            }
+
+            if (validOptions.length === 0) {
+                const opt = document.createElement('option');
+                opt.text = cat.parentId ? "(請先選擇上層分類)" : "(無選項)";
+                opt.value = "???";
+                select.add(opt);
+            } else {
+                select.disabled = false;
+                validOptions.forEach(o => {
+                    const opt = document.createElement('option');
+                    opt.text = `${o.name} (${o.code})`;
+                    opt.value = o.code;
+                    select.add(opt);
+                });
+            }
+            selections[catId] = select.value;
+            const selectedOption = select.options[select.selectedIndex];
+            selectionNames[catId] = selectedOption ? selectedOption.text.split('(')[0].trim() : '';
+        }
+
+        function parseOptions(text, hasParent) {
+            if(!text) return [];
+            return text.split('\n').map(l=>l.trim()).filter(l=>l.length>0).map(line => {
+                if (hasParent) {
+                    const parts = line.split(/[:：]/);
+                    if (parts.length >= 2) {
+                        const pCode = parts[0].trim();
+                        const contentParts = parts[1].trim().split(/[,，]/);
+                        const name = contentParts[0].trim();
+                        const code = (contentParts.length > 1) ? contentParts[1].trim() : name;
+                        return { parentCode: pCode, name, code };
+                    }
+                    return { parentCode: 'ERR', name: line, code: line };
+                } else {
+                    let parts = line.split(/[,，]/);
+                    if(parts.length < 2) parts = line.split(/\s+/);
+                    if(parts.length >= 2) return { name: parts[0].trim(), code: parts[1].trim() };
+                    return { name: line, code: line };
+                }
+            });
+        }
+
+        function updateResult() {
+            let result = "";
+            appData.categories.forEach(cat => {
+                const val = selections[cat.id] || '???';
+                result += val;
+                if (cat.connector) result += cat.connector;
+            });
+            document.getElementById('result-display').innerText = result;
+        }
+
+        // --- 匯出/備份/紀錄 ---
+        function exportAllCombinations() {
+            if(!confirm('這將會計算並匯出所有可能的排列組合，是否繼續？')) return;
+            const optionsMap = {};
+            appData.categories.forEach(cat => {
+                optionsMap[cat.id] = parseOptions(cat.optionsText, !!cat.parentId);
+            });
+            let results = [];
+            function generate(catIndex, currentCombination) {
+                if (catIndex >= appData.categories.length) {
+                    results.push(currentCombination);
+                    return;
+                }
+                const cat = appData.categories[catIndex];
+                const catOptions = optionsMap[cat.id];
+                let validOptions = [];
+                if (!cat.parentId) {
+                    validOptions = catOptions;
+                } else {
+                    const parentVal = currentCombination.find(c => c.catId === cat.parentId);
+                    if (parentVal) {
+                        validOptions = catOptions.filter(o => o.parentCode === parentVal.code);
+                    }
+                }
+                if (validOptions.length === 0) {
+                     const nextCombo = [...currentCombination, { catId: cat.id, code: '???', name: '(無選項)', connector: cat.connector || '' }];
+                     generate(catIndex + 1, nextCombo);
+                } else {
+                    validOptions.forEach(opt => {
+                        const nextCombo = [...currentCombination, { catId: cat.id, code: opt.code, name: opt.name, connector: cat.connector || '' }];
+                        generate(catIndex + 1, nextCombo);
+                    });
+                }
+            }
+            generate(0, []);
+            if(results.length === 0) { alert('無法生成組合，請檢查設定。'); return; }
+            let header = appData.categories.map(c => c.name).join(',') + ',完整編碼\n';
+            let csvBody = '';
+            results.forEach(row => {
+                let fullCode = "";
+                row.forEach(r => {
+                    fullCode += r.code;
+                    if(r.connector) fullCode += r.connector;
+                });
+                const contentStr = row.map(r => `${r.name}(${r.code})`).join(',');
+                csvBody += `${contentStr},${fullCode}\n`;
+            });
+            const csvContent = '\uFEFF' + header + csvBody;
+            downloadFile(csvContent, `SKU_Full_List_${getDateString()}.csv`, 'text/csv;charset=utf-8;');
+        }
+
+        function downloadFile(content, fileName, mimeType) {
+            const a = document.createElement('a');
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            a.href = url;
+            a.download = fileName;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { document.body.removeChild(a); window.URL.revokeObjectURL(url); }, 0);
+        }
+
+        function exportHistory(format) {
+            if (historyList.length === 0) { alert('目前沒有紀錄可匯出'); return; }
+            if (format === 'csv') {
+                let csvContent = '\uFEFF時間,編碼結果,詳細內容\n';
+                historyList.forEach(item => {
+                    const safeDetail = item.detail.replace(/,/g, ' '); 
+                    csvContent += `${item.time},"${item.code}","${safeDetail}"\n`;
+                });
+                downloadFile(csvContent, `SKU_History_${getDateString()}.csv`, 'text/csv;charset=utf-8;');
+            } else {
+                let txtContent = '=== 編碼產生紀錄 ===\n\n';
+                historyList.forEach(item => { txtContent += `[${item.time}] ${item.code}\n   > ${item.detail}\n\n`; });
+                downloadFile(txtContent, `SKU_History_${getDateString()}.txt`, 'text/plain;charset=utf-8;');
+            }
+        }
+
+        function downloadConfig() {
+            const jsonStr = JSON.stringify(appData, null, 2);
+            downloadFile(jsonStr, `SKU_Config_${getDateString()}.json`, 'application/json');
+        }
+
+        function uploadConfig(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const newConfig = JSON.parse(e.target.result);
+                    if (newConfig.categories && Array.isArray(newConfig.categories)) {
+                        appData = newConfig;
+                        localStorage.setItem('sku_generator_strict_data', JSON.stringify(appData));
+                        renderConfig();
+                        renderGenerator();
+                        alert('設定還原成功！');
+                    } else { alert('檔案格式錯誤：找不到分類資料'); }
+                } catch (err) { alert('檔案讀取失敗，請確認是否為有效的 JSON 檔'); }
+            };
+            reader.readAsText(file);
+            input.value = '';
+        }
+
+        function getDateString() {
+            const now = new Date();
+            return now.toISOString().slice(0,10).replace(/-/g, '');
+        }
+
+        function copyToClipboard() {
+            const text = document.getElementById('result-display').innerText;
+            if(text.includes('???')) { alert('請先完成所有選項選擇！'); return; }
+            if (navigator.clipboard && window.isSecureContext) {
+                 navigator.clipboard.writeText(text).then(() => showToast());
+            } else {
+                const textArea = document.createElement("textarea");
+                textArea.value = text;
+                textArea.style.position = "fixed";
+                textArea.style.left = "-9999px";
+                document.body.appendChild(textArea);
+                textArea.focus();
+                textArea.select();
+                try { document.execCommand('copy'); showToast(); } catch (err) {}
+                document.body.removeChild(textArea);
+            }
+            addToHistory(text);
+        }
+
+        function addToHistory(code) {
+            const now = new Date();
+            const timeStr = `${now.getHours().toString().padStart(2,'0')}:${now.getMinutes().toString().padStart(2,'0')}:${now.getSeconds().toString().padStart(2,'0')}`;
+            const details = appData.categories.map(cat => selectionNames[cat.id] || '?').join(' / ');
+            const newItem = { time: timeStr, code: code, detail: details };
+            historyList.unshift(newItem); 
+            if(historyList.length > 50) historyList.pop(); 
+            localStorage.setItem('sku_generator_history', JSON.stringify(historyList));
+            renderHistoryTable();
+        }
+
+        function clearHistory() {
+            if(confirm('確定要清除所有歷史紀錄嗎？')) {
+                historyList = [];
+                localStorage.removeItem('sku_generator_history');
+                renderHistoryTable();
+            }
+        }
+
+        function renderHistoryTable() {
+            const tbody = document.getElementById('history-list');
+            tbody.innerHTML = '';
+            if(historyList.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4" class="p-4 text-center text-slate-400">尚無紀錄，點擊「複製」按鈕後會顯示於此。</td></tr>';
+                return;
+            }
+            historyList.forEach((item, index) => {
+                const tr = document.createElement('tr');
+                tr.className = 'hover:bg-slate-50 transition border-b border-slate-100 last:border-0';
+                tr.innerHTML = `
+                    <td class="p-3 font-mono text-slate-400 text-xs">${historyList.length - index}</td>
+                    <td class="p-3 font-bold font-mono text-indigo-600">${item.code}</td>
+                    <td class="p-3 text-slate-600">${item.detail}</td>
+                    <td class="p-3 text-right text-xs text-slate-400 font-mono">${item.time}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function showToast() {
+            const toast = document.getElementById('copy-toast');
+            toast.classList.remove('hidden');
+            setTimeout(() => { toast.classList.add('hidden'); }, 2000);
+        }
+
+        function toggleMode(mode) {
+            const genPanel = document.getElementById('generator-panel');
+            const confPanel = document.getElementById('config-panel');
+            const btnGen = document.getElementById('btn-gen');
+            const btnConf = document.getElementById('btn-conf');
+
+            if (mode === 'generator') {
+                genPanel.classList.remove('hidden');
+                confPanel.classList.add('hidden');
+                btnGen.classList.add('bg-indigo-100', 'text-indigo-700');
+                btnGen.classList.remove('hover:bg-slate-100');
+                btnConf.classList.remove('bg-indigo-100', 'text-indigo-700');
+                btnConf.classList.add('hover:bg-slate-100');
+                renderGenerator();
+                loadHistory(); 
+            } else {
+                renderConfig(); 
+                genPanel.classList.add('hidden');
+                confPanel.classList.remove('hidden');
+                btnConf.classList.add('bg-indigo-100', 'text-indigo-700');
+                btnConf.classList.remove('hover:bg-slate-100');
+                btnGen.classList.remove('bg-indigo-100', 'text-indigo-700');
+                btnGen.classList.add('hover:bg-slate-100');
+            }
+        }
+    </script>
+</body>
+</html>
